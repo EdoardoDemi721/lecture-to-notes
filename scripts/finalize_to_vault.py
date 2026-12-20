@@ -76,8 +76,13 @@ def main():
     ap.add_argument("--vault-root", default=None,
                     help="Obsidian vault root (default: _paths.VAULT_ROOT / "
                          "$CLAUDE_VAULT_ROOT)")
+    ap.add_argument("--dest", default=None,
+                    help="Destination folder RELATIVE to the vault root (e.g. a course "
+                         "or module folder). The note and its slides go to "
+                         "<dest>/03_Outputs/<lecture-slug>/. The folder must already "
+                         "exist. Without --dest: 00Inbox + 99Attachment (legacy).")
     ap.add_argument("--force", action="store_true",
-                    help="Overwrite an existing note of the same name in 00Inbox")
+                    help="Overwrite an existing note of the same name in the destination")
     ap.add_argument("--allow-no-refs", action="store_true",
                     help="Treat a note with zero attachment references as OK "
                          "(default: that is an error)")
@@ -90,11 +95,26 @@ def main():
               "  Pass --vault-root <path> or set the CLAUDE_VAULT_ROOT env var.",
               file=sys.stderr)
         sys.exit(2)
-    attach_root = vault / "99Attachment"
-    inbox = vault / "00Inbox"
-
     lec = Path(args.lecture_dir).resolve()
     slug = lec.name
+    if args.dest:
+        dest = contained_path(vault, args.dest.strip("/"), what="--dest")
+        if not dest.is_dir():
+            print(f"ERROR: destination folder does not exist: {dest}\n"
+                  "  --dest must point to an existing folder inside the vault "
+                  "(course/module). Create it first; it is never created here.",
+                  file=sys.stderr)
+            sys.exit(2)
+        # Note and slides live side by side in one self-contained lecture folder.
+        attach_dir = contained_path(dest, "03_Outputs", slug, what="lecture folder")
+        inbox = attach_dir
+        attach_rel = f"{args.dest.strip('/')}/03_Outputs/{slug}"
+        ref_re = re.compile(r"!\[\[" + re.escape(attach_rel) + r"/([^|\]]+)")
+    else:
+        attach_root = vault / "99Attachment"
+        inbox = vault / "00Inbox"
+        attach_dir = None  # set below, once the slug is known
+        ref_re = REF_RE
     d_date, d_speaker, d_topic = derive(slug)
     date = args.date or d_date
     speaker = args.speaker or d_speaker
@@ -122,7 +142,7 @@ def main():
     # the note + attachments into the vault and only then exited 2 on 0 refs,
     # leaving the vault modified on a failed run). The scan needs only the
     # source note, so it can gate everything.
-    refs = set(REF_RE.findall(note_path.read_text(encoding="utf-8")))
+    refs = set(ref_re.findall(note_path.read_text(encoding="utf-8")))
     if not refs and not args.allow_no_refs:
         # "0 of 0 references resolve" used to print a green tick, certifying
         # nothing — the usual cause is embeds that were never rendered.
@@ -132,7 +152,8 @@ def main():
               "figures.", file=sys.stderr)
         sys.exit(2)
 
-    attach_dir = contained_path(attach_root, f"lecture_{slug}", what="attachment folder")
+    if attach_dir is None:
+        attach_dir = contained_path(attach_root, f"lecture_{slug}", what="attachment folder")
     if not args.dry_run:
         attach_dir.mkdir(parents=True, exist_ok=True)
         inbox.mkdir(parents=True, exist_ok=True)

@@ -148,6 +148,10 @@ def main():
                     help="attachment path pattern, '{slug}' substituted "
                          f"(default: {DEFAULT_ATTACH_ROOT!r}, or "
                          "paths.vault_attach_pattern from config.yaml)")
+    ap.add_argument("--dest", default=None,
+                    help="vault-relative course/module folder; same value as "
+                         "finalize_to_vault.py --dest. Embeds then point to "
+                         "<dest>/03_Outputs/<slug>/ (overrides --attach-root)")
     ap.add_argument("--attach-dir", default=None,
                     help="real directory holding the attachments; when given, each "
                          "embedded filename is checked to exist there")
@@ -157,7 +161,10 @@ def main():
 
     lec = os.path.abspath(args.lecture_dir)
     slug = args.slug or os.path.basename(lec)
-    attach_root = resolve_attach_root(args.attach_root, lec).replace("{slug}", slug)
+    if args.dest:
+        attach_root = f"{args.dest.strip('/')}/03_Outputs/{slug}"
+    else:
+        attach_root = resolve_attach_root(args.attach_root, lec).replace("{slug}", slug)
     by_id = load_final(lec)
     note_path, dst = resolve_note_paths(lec, args.note, args.in_place)
 
